@@ -1,0 +1,244 @@
+-- ==========================================================
+-- FILENAME: SmartLibrary.sql
+-- DESCRIPTION: Database creation script for Library System
+-- SYSTEM: MySQL / MariaDB
+-- ==========================================================
+
+-- 1. DATABASE CREATION
+-- ----------------------------------------------------------
+DROP DATABASE IF EXISTS SmartLibrary;
+CREATE DATABASE SmartLibrary;
+USE SmartLibrary;
+
+-- 2. TABLES CREATION
+-- ----------------------------------------------------------
+
+-- Table: Librarian (Parent Table for many FKs)
+CREATE TABLE Librarian (
+    Lib_ID INT PRIMARY KEY,
+    F_Name VARCHAR(50) NOT NULL,
+    L_Name VARCHAR(50) NOT NULL,
+    Email VARCHAR(100) UNIQUE NOT NULL,
+    Street VARCHAR(100),
+    City VARCHAR(50),
+    B_Month INT,
+    B_Year INT
+);
+
+-- Table: Librarian_Phone (Multi-valued attribute)
+CREATE TABLE Librarian_Phone (
+    Lib_ID INT,
+    Phone VARCHAR(20),
+    PRIMARY KEY (Lib_ID, Phone),
+    FOREIGN KEY (Lib_ID) REFERENCES Librarian(Lib_ID) ON DELETE CASCADE
+);
+
+-- Table: Staff
+CREATE TABLE Staff (
+    Staff_ID INT PRIMARY KEY,
+    F_Name VARCHAR(50) NOT NULL,
+    L_Name VARCHAR(50) NOT NULL,
+    Salary DECIMAL(10,2),
+    Street VARCHAR(100),
+    City VARCHAR(50),
+    B_Month INT,
+    B_Year INT,
+    Supervisor_ID INT,
+    FOREIGN KEY (Supervisor_ID) REFERENCES Librarian(Lib_ID)
+);
+
+-- Table: Staff_Phone (Multi-valued attribute)
+CREATE TABLE Staff_Phone (
+    Staff_ID INT,
+    Phone VARCHAR(20),
+    PRIMARY KEY (Staff_ID, Phone),
+    FOREIGN KEY (Staff_ID) REFERENCES Staff(Staff_ID) ON DELETE CASCADE
+);
+
+-- Table: Member
+CREATE TABLE Member (
+    Member_ID INT PRIMARY KEY,
+    F_Name VARCHAR(50) NOT NULL,
+    L_Name VARCHAR(50) NOT NULL,
+    Email VARCHAR(100) UNIQUE NOT NULL,
+    Street VARCHAR(100),
+    City VARCHAR(50),
+    B_Month INT,
+    B_Year INT,
+    Registered_By_Lib_ID INT,
+    FOREIGN KEY (Registered_By_Lib_ID) REFERENCES Librarian(Lib_ID)
+);
+
+-- Table: Member_Phone (Multi-valued attribute)
+CREATE TABLE Member_Phone (
+    Member_ID INT,
+    Phone VARCHAR(20),
+    PRIMARY KEY (Member_ID, Phone),
+    FOREIGN KEY (Member_ID) REFERENCES Member(Member_ID) ON DELETE CASCADE
+);
+
+-- Table: Book
+CREATE TABLE Book (
+    Book_ID INT PRIMARY KEY,
+    Title VARCHAR(255) NOT NULL,
+    Author VARCHAR(100) NOT NULL,
+    Year_Published INT,
+    Genre VARCHAR(50),
+    Shelf_Location VARCHAR(10),
+    Status VARCHAR(20) DEFAULT 'Available',
+    Acquired_By_Lib_ID INT,
+    FOREIGN KEY (Acquired_By_Lib_ID) REFERENCES Librarian(Lib_ID)
+);
+
+-- Table: Loan
+CREATE TABLE Loan (
+    Loan_ID INT PRIMARY KEY,
+    Loan_Date DATE NOT NULL,
+    Due_Date DATE NOT NULL,
+    Return_Date DATE,
+    Book_ID INT,
+    Member_ID INT,
+    Librarian_ID INT,
+    FOREIGN KEY (Book_ID) REFERENCES Book(Book_ID),
+    FOREIGN KEY (Member_ID) REFERENCES Member(Member_ID),
+    FOREIGN KEY (Librarian_ID) REFERENCES Librarian(Lib_ID)
+);
+
+-- 3. VIEWS
+-- ----------------------------------------------------------
+
+-- View: Librarian Contact Details
+CREATE OR REPLACE VIEW Librarian_Contact_Info AS
+SELECT 
+    l.Lib_ID,
+    CONCAT(l.F_Name,' ',l.L_Name) AS Librarian_Name,
+    l.Email,
+    l.City,
+    lp.Phone
+FROM Librarian l
+JOIN Librarian_Phone lp ON l.Lib_ID = lp.Lib_ID;
+
+-- View: Staff Supervision Hierarchy
+CREATE OR REPLACE VIEW Staff_Supervision_Details AS
+SELECT 
+    s.Staff_ID,
+    CONCAT(s.F_Name,' ',s.L_Name) AS Staff_Name,
+    s.Salary,
+    s.City,
+    CONCAT(l.F_Name,' ',l.L_Name) AS Supervisor_Name
+FROM Staff s
+JOIN Librarian l ON s.Supervisor_ID = l.Lib_ID;
+
+-- View: Current Active Loans (Books not returned yet)
+CREATE OR REPLACE VIEW Current_Loan_Details AS
+SELECT 
+    ln.Loan_ID,
+    ln.Loan_Date,
+    ln.Due_Date,
+    b.Title,
+    b.Author,
+    CONCAT(m.F_Name,' ',m.L_Name) AS Member_Name,
+    CONCAT(l.F_Name,' ',l.L_Name) AS Librarian_Name
+FROM Loan ln
+JOIN Book b ON ln.Book_ID = b.Book_ID
+JOIN Member m ON ln.Member_ID = m.Member_ID
+JOIN Librarian l ON ln.Librarian_ID = l.Lib_ID
+WHERE ln.Return_Date IS NULL;
+
+-- 4. FUNCTIONS
+-- ----------------------------------------------------------
+
+DELIMITER $$
+
+-- Function: Get count of books currently out on loan
+CREATE FUNCTION Get_Current_Loans_Count()
+RETURNS INT
+DETERMINISTIC
+BEGIN
+    DECLARE c INT;
+    SELECT COUNT(*) INTO c FROM Loan WHERE Return_Date IS NULL;
+    RETURN c;
+END$$
+
+-- Function: Calculate member age based on birth year
+CREATE FUNCTION Get_Member_Age(p_Member_ID INT)
+RETURNS INT
+DETERMINISTIC
+BEGIN
+    DECLARE age INT;
+    SELECT YEAR(CURDATE()) - B_Year INTO age
+    FROM Member WHERE Member_ID = p_Member_ID;
+    RETURN age;
+END$$
+
+-- Function: Check status of a specific book
+CREATE FUNCTION Check_Book_Status(p_Book_ID INT)
+RETURNS VARCHAR(20)
+DETERMINISTIC
+BEGIN
+    DECLARE st VARCHAR(20);
+    SELECT Status INTO st FROM Book WHERE Book_ID = p_Book_ID;
+    RETURN st;
+END$$
+
+DELIMITER ;
+
+-- 5. DATA INSERTION
+-- ----------------------------------------------------------
+
+-- Librarians
+INSERT INTO Librarian VALUES
+(1,'Ahmed','Zaki','ahmedz@lib.com','Nile St','Cairo',5,1980),
+(2,'Lina','Sami','linas@lib.com','Delta St','Giza',3,1985),
+(3,'Tariq','Said','tariqs@lib.com','Sea St','Alex',7,1982),
+(4,'Nadia','Fouad','nadiaf@lib.com','Palm St','Cairo',11,1979);
+
+INSERT INTO Librarian_Phone VALUES
+(1,'0101111001'),(2,'0101111002'),(3,'0101111003'),(4,'0101111004');
+
+-- Staff
+INSERT INTO Staff VALUES
+(101,'Mona','Helmy',7500,'Garden St','Cairo',3,1990,1),
+(102,'Samir','Adel',6800,'Pyramid St','Giza',4,1992,2),
+(103,'Hoda','Magdy',6200,'Lighthouse St','Alex',6,1993,3),
+(104,'Youssef','Kamal',7900,'River St','Cairo',2,1991,4);
+
+INSERT INTO Staff_Phone VALUES
+(101,'0112222101'),(102,'0112222102'),
+(103,'0112222103'),(104,'0112222104');
+
+-- Members
+INSERT INTO Member VALUES
+(201,'Khaled','Omar','khaledo@mail.com','Alley 1','Cairo',3,2000,1),
+(202,'Dina','Wael','dinaw@mail.com','Alley 2','Giza',5,1999,2),
+(203,'Amr','Fahmy','amrf@mail.com','Alley 3','Alex',7,1998,3),
+(204,'Sara','Hani','sarah@mail.com','Alley 4','Cairo',8,1997,4);
+
+INSERT INTO Member_Phone VALUES
+(201,'0123333001'),(202,'0123333002'),
+(203,'0123333003'),(204,'0123333004');
+
+-- Books
+INSERT INTO Book VALUES
+(501,'The Alchemist','Paulo Coelho',1988,'Fiction','A01','Available',1),
+(502,'Sapiens','Yuval Noah Harari',2011,'Non-Fiction','B02','On Loan',2),
+(503,'1984','George Orwell',1949,'Dystopian','C03','Available',3),
+(504,'To Kill a Mockingbird','Harper Lee',1960,'Classic','A01','On Loan',4),
+(505,'The Silent Patient','Alex Michaelides',2019,'Thriller','B02','Available',1);
+
+-- Loans
+INSERT INTO Loan VALUES
+(901,'2025-12-01','2025-12-15',NULL,502,201,2),
+(902,'2025-11-20','2025-12-04','2025-12-02',501,202,1),
+(903,'2025-12-10','2025-12-24',NULL,504,204,4);
+
+-- 6. VERIFICATION (SELECTS)
+-- ----------------------------------------------------------
+SELECT 'LIBRARIANS' AS Table_Name;
+SELECT * FROM Librarian;
+
+SELECT 'CURRENT LOANS VIEW' AS View_Name;
+SELECT * FROM Current_Loan_Details;
+
+SELECT 'FUNCTION TEST: Active Loan Count' AS Test;
+SELECT Get_Current_Loans_Count() AS Active_Loans;
